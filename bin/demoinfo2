@@ -1,0 +1,47 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Dumps every message in a Dota 2 demo file (Source 1 "PBUFDEM" or
+# Source 2 "PBDEMS2") as JSON Lines (default) or the original text format.
+require "optparse"
+require_relative "../lib/demoinfo2"
+
+options = { format: "jsonl", output: nil }
+parser = OptionParser.new do |o|
+  o.banner = "Usage: demoinfo2 [options] filename.dem"
+  o.on("-f", "--format FORMAT", %w[jsonl text], "Output format: jsonl (default) or text") { options[:format] = _1 }
+  o.on("-o", "--output FILE", "Write to FILE instead of stdout") { options[:output] = _1 }
+  o.on("-h", "--help", "Show this help") do
+    puts o
+    exit 0
+  end
+end
+
+begin
+  parser.parse!
+rescue OptionParser::ParseError => e
+  warn "#{e.message}\n#{parser}"
+  exit 2
+end
+
+if ARGV.empty?
+  puts parser
+  exit 0
+end
+
+path = ARGV[0]
+# Unrecognised files go through the Source 1 path, which reports the error
+# the same way the original tool did.
+format = Demoinfo2.detect_format(path) || Demoinfo2::SOURCE1
+dumper = Demoinfo2.load_format(format)
+
+out = options[:output] ? File.open(options[:output], "wb") : $stdout
+begin
+  dump = dumper.new(out: out, format: options[:format])
+  exit 1 unless dump.open(path)
+
+  dump.do_dump
+ensure
+  out.flush
+  out.close if options[:output]
+end

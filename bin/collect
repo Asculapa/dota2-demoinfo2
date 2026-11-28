@@ -1,0 +1,36 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Collects hero positions from many replays for bin/heatmap.
+#
+#   bin/collect                      # 500 TA games + 500 any-hero games, 6 workers
+#   bin/collect --ta 50 --any 50     # smaller run; rerun with bigger numbers to add more
+#
+# Resumable: stop with Ctrl-C and run again to continue.
+require "optparse"
+require "set"
+require_relative "../lib/demoinfo2"
+require_relative "../lib/demoinfo2/heatmap/collector"
+
+root = File.expand_path("..", __dir__)
+options = {
+  dir: File.join(root, "data", "heatmap"),
+  ta_file: File.expand_path("../ta_matches.jsonl", root),
+  ta: 500, any: 500, workers: 6, min_time: 15 * 60
+}
+OptionParser.new do |o|
+  o.banner = "Usage: collect [options]"
+  o.on("--ta N", Integer, "Games from the TA match list (default 500)") { options[:ta] = _1 }
+  o.on("--any N", Integer, "Fresh Divine+ games with any heroes (default 500)") { options[:any] = _1 }
+  o.on("--matches FILE", "TA match list (default: ../ta_matches.jsonl)") { options[:ta_file] = _1 }
+  o.on("-w", "--workers N", Integer, "Replays decoded in parallel (default 6)") { options[:workers] = _1 }
+  o.on("--from MINUTES", Float, "Keep samples from this game minute (default 15)") { options[:min_time] = _1 * 60 }
+  o.on("--dir DIR", "Output directory (default: data/heatmap)") { options[:dir] = _1 }
+end.parse!
+
+abort "#{options[:ta_file]} not found" if options[:ta].positive? && !File.exist?(options[:ta_file])
+
+Demoinfo2::Heatmap::Collector.new(
+  dir: options[:dir], ta_file: options[:ta_file], ta_count: options[:ta], any_count: options[:any],
+  workers: options[:workers], min_time: options[:min_time], api_key: ENV.fetch("OPENDOTA_API_KEY", nil)
+).run

@@ -1,0 +1,92 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Plays back hero movement from a Dota 2 replay in a window.
+#
+#   bin/play replay.dem          # decodes the replay (cached as replay.dem.positions-v4.jsonl)
+#   bin/play positions.csv       # or the output of bin/hero-positions (.csv / .jsonl)
+require "optparse"
+require_relative "../lib/demoinfo2"
+require_relative "../lib/demoinfo2/play/track"
+
+options = { cache: true, start: nil, paused: false, quit_after: nil, map: ENV.fetch("DOTA2_MAP", nil), map_bounds: nil }
+parser = OptionParser.new do |o|
+  o.banner = "Usage: play [options] replay.dem|positions.csv|positions.jsonl"
+  o.on("-m", "--map IMAGE", "Map picture to draw under the heroes (default: $DOTA2_MAP)") { options[:map] = _1 }
+  o.on("--map-bounds LEFT,BOTTOM,RIGHT,TOP", Array,
+       "World coordinates covered by the map image (default: calibrated for Game_map_7.42.jpg)") do |v|
+    raise OptionParser::InvalidArgument, "--map-bounds needs 4 numbers" unless v.size == 4
+
+    options[:map_bounds] = %i[left bottom right top].zip(v.map { Float(_1) }).to_h
+  end
+  o.on("--matches FILE", "OpenDota matches JSONL for the rank banner (default: ta_matches.jsonl nearby)") do
+    options[:matches] = _1
+  end
+  o.on("--rank-icons DIR", "Rank medal PNGs (rank_icon_N.png, rank_star_N.png); default: downloaded from " \
+                            "OpenDota into ~/.cache/demoinfo2/rank_icons") { options[:rank_icons] = _1 }
+  o.on("--hero-icons DIR", "Hero icon PNGs (<hero>.png, e.g. templar_assassin.png); default: downloaded " \
+                            "from Steam's CDN into ~/.cache/demoinfo2/hero_icons") { options[:hero_icons] = _1 }
+  o.on("--start SECONDS", Float, "Start at this game time (default: first sample)") { options[:start] = _1 }
+  o.on("--paused", "Start paused") { options[:paused] = true }
+  o.on("--no-cache", "Don't read or write <replay>.positions-v4.jsonl") { options[:cache] = false }
+  o.on("--quit-after SECONDS", Float, "Close the window after this many seconds (for testing)") do
+    options[:quit_after] = _1
+  end
+  o.on("-h", "--help", "Show this help") do
+    puts o
+    exit 0
+  end
+end
+
+begin
+  parser.parse!
+rescue OptionParser::ParseError, ArgumentError => e
+  warn "#{e.message}\n#{parser}"
+  exit 2
+end
+
+if ARGV.empty?
+  puts parser
+  exit 0
+end
+
+path = ARGV[0]
+begin
+  track = Demoinfo2::Play::Track.load(path, cache: options[:cache])
+rescue ArgumentError, SystemCallError => e
+  warn e.message
+  exit 1
+end
+
+require_relative "../lib/demoinfo2/play/viewer"
+map_image = nil
+if options[:map]
+  require_relative "../lib/demoinfo2/play/map_image"
+  begin
+    bounds = options[:map_bounds] || Demoinfo2::Play::MapImage::BOUNDS_7_42
+    map_image = Demoinfo2::Play::MapImage.new(File.expand_path(options[:map]), bounds: bounds)
+  rescue Demoinfo2::Play::MapImage::Error => e
+    warn "#{e.message}; using the generated map instead"
+  end
+end
+
+rating = Demoinfo2::Play::MatchRating.find(track.meta["match_id"], file: options[:matches], near: path)
+warn "Match #{track.meta["match_id"]} not found in #{options[:matches] || "ta_matches.jsonl"}; no rank shown" unless rating
+
+rank_icons = nil
+hero_icons = nil
+begin
+  require_relative "../lib/demoinfo2/play/asset_cache"
+  Demoinfo2::Play::Cairo.lib
+  expand = ->(dir) { dir && File.expand_path(dir) }
+  rank_icons = Demoinfo2::Play::RankIcons.new(dir: expand.(options[:rank_icons])) if rating
+  hero_icons = Demoinfo2::Play::HeroIcons.new(dir: expand.(options[:hero_icons]))
+  hero_icons.preload(track.heroes.map(&:hero))
+rescue Demoinfo2::Play::Cairo::Error => e
+  warn "#{e.message}; showing ranks as text and heroes as dots"
+end
+
+Demoinfo2::Play::Viewer.new(track, title: "Dota 2 replay - #{File.basename(path)}", map_image: map_image,
+                                   rating: rating, rank_icons: rank_icons, hero_icons: hero_icons,
+                                   start_at: options[:start], paused: options[:paused],
+                                   quit_after: options[:quit_after]).run

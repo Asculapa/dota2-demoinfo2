@@ -1,4 +1,5 @@
 *.dem
-*.o
-demoinfo2
+!test/fixtures/*.dem
 output.txt
+*.positions*.jsonl
+/data/

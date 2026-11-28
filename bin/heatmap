@@ -1,0 +1,88 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Where do heroes spend time? Heatmap from the games collected by bin/collect.
+#
+#   bin/heatmap --map ~/Documents/Game_map_7.42.jpg              # window
+#   bin/heatmap --top 15                                          # list the top places
+#   bin/heatmap --png heat.png --map ~/Documents/Game_map_7.42.jpg # save a picture
+require "optparse"
+require_relative "../lib/demoinfo2"
+require_relative "../lib/demoinfo2/heatmap/aggregate"
+require_relative "../lib/demoinfo2/heatmap/render"
+require_relative "../lib/demoinfo2/play/map_image"
+
+root = File.expand_path("..", __dir__)
+options = {
+  dir: File.join(root, "data", "heatmap"), map: ENV.fetch("DOTA2_MAP", nil),
+  from: 20, to: 120, layer: :trap, teams: %w[dire], solo: false,
+  top: nil, png: nil, gui: true, workers: 6, quit_after: nil
+}
+TEAM_OPTIONS = { "dire" => %w[dire], "radiant" => %w[radiant], "all" => %w[radiant dire] }.freeze
+parser = OptionParser.new do |o|
+  o.banner = "Usage: heatmap [options]"
+  o.on("-m", "--map IMAGE", "Map picture (default: $DOTA2_MAP)") { options[:map] = _1 }
+  o.on("--team TEAM", TEAM_OPTIONS.keys, "Whose heroes: dire (you are Radiant, default), radiant, all") do
+    options[:teams] = TEAM_OPTIONS[_1]
+  end
+  o.on("--layer LAYER", %w[trap still moving], "trap (default), still, moving") { options[:layer] = _1.to_sym }
+  o.on("--solo", "Only heroes with no teammate nearby") { options[:solo] = true }
+  o.on("--from MINUTES", Integer, "From game minute (default 20)") { options[:from] = _1 }
+  o.on("--to MINUTES", Integer, "To game minute (default: end)") { options[:to] = _1 }
+  o.on("--top N", Integer, "Print the N top places and exit") { options[:top] = _1; options[:gui] = false }
+  o.on("--png FILE", "Save the heatmap as a picture and exit") { options[:png] = _1; options[:gui] = false }
+  o.on("--dir DIR", "Collected data (default: data/heatmap)") { options[:dir] = _1 }
+  o.on("--quit-after SECONDS", Float, "Close the window after this many seconds (for testing)") { options[:quit_after] = _1 }
+end
+parser.parse!
+
+files = Dir[File.join(options[:dir], "samples", "*.json.gz")]
+abort "No collected games in #{options[:dir]}. Run bin/collect first." if files.empty?
+
+bounds = Demoinfo2::Play::MapImage::BOUNDS_7_42
+agg = Demoinfo2::Heatmap::Aggregate.load(files, bounds: bounds, cache: File.join(options[:dir], "aggregate.bin"),
+                                               workers: options[:workers])
+selection = { layer: options[:layer], teams: options[:teams], solo: options[:solo],
+              from_minute: options[:from], to_minute: options[:to] }
+
+unless options[:gui]
+  grid = Demoinfo2::Heatmap::Render.blur(agg.grid(**selection), agg.cols, agg.rows)
+  spots = Demoinfo2::Heatmap::Render.hotspots(grid, agg, count: options[:top] || 12)
+  puts "#{agg.game_count} games, #{selection[:teams].join("+")} heroes, #{options[:layer]}, " \
+       "#{options[:from]}-#{options[:to]} min#{options[:solo] ? ", alone only" : ""}"
+  spots.each { |h| puts format("%2d. %-58s %5.1f%%  (%d, %d)", h.rank, h.label, h.share * 100, h.x, h.y) }
+
+  if options[:png]
+    overlay = Demoinfo2::Heatmap::Render.rgba(grid, Demoinfo2::Heatmap::Render.scale_max(grid))
+    width = 1600
+    height = (width * agg.rows / agg.cols.to_f).round
+    base = options[:map] ? [File.expand_path(options[:map]), "-resize", "#{width}x#{height}!", "-modulate", "75"] :
+                           ["-size", "#{width}x#{height}", "xc:#20262b"]
+    cmd = ["magick", *base, "(", "-size", "#{agg.cols}x#{agg.rows}", "-depth", "8", "rgba:-",
+           "-filter", "Triangle", "-resize", "#{width}x#{height}!", ")", "-composite"]
+    spots.each do |h|
+      px = (h.x - bounds[:left]) / (bounds[:right] - bounds[:left]) * width
+      py = (bounds[:top] - h.y) / (bounds[:top] - bounds[:bottom]) * height
+      cmd += ["-fill", "none", "-stroke", "white", "-strokewidth", "3", "-draw", "circle #{px},#{py} #{px + 16},#{py}",
+              "-fill", "white", "-stroke", "none", "-pointsize", "20", "-draw", "text #{px - 6},#{py + 7} '#{h.rank}'"]
+    end
+    cmd << options[:png]
+    IO.popen(cmd, "wb") { _1.write(overlay) }
+    abort "ImageMagick failed" unless $?.success?
+    puts "Saved #{options[:png]}"
+  end
+  exit 0
+end
+
+require_relative "../lib/demoinfo2/heatmap/viewer"
+map_image = nil
+if options[:map]
+  begin
+    map_image = Demoinfo2::Play::MapImage.new(File.expand_path(options[:map]), bounds: bounds)
+  rescue Demoinfo2::Play::MapImage::Error => e
+    warn "#{e.message}; drawing without a map"
+  end
+end
+Demoinfo2::Heatmap::Viewer.new(agg, map_image: map_image, from_minute: options[:from], to_minute: options[:to],
+                                    layer: options[:layer], teams: options[:teams], solo: options[:solo],
+                                    quit_after: options[:quit_after]).run

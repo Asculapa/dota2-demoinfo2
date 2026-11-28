@@ -1,0 +1,65 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Extracts hero positions from a Source 2 Dota 2 replay: who, when, where.
+require "optparse"
+require "json"
+require "csv"
+require_relative "../lib/demoinfo2"
+
+COLUMNS = %i[tick time hero player steamid player_slot team x y z alive health max_health mana max_mana level
+             kills deaths assists last_hits denies net_worth gold earned_gold earned_xp hero_damage
+             tower_damage].freeze
+
+options = { interval: 30, format: "jsonl", output: nil, alive_only: false }
+parser = OptionParser.new do |o|
+  o.banner = "Usage: hero-positions [options] replay.dem"
+  o.on("-i", "--interval TICKS", Integer,
+       "Ticks between samples (30 ticks = 1 game second; default 30)") { options[:interval] = _1 }
+  o.on("-f", "--format FORMAT", %w[jsonl csv], "Output format: jsonl (default) or csv") { options[:format] = _1 }
+  o.on("-o", "--output FILE", "Write to FILE instead of stdout") { options[:output] = _1 }
+  o.on("--alive-only", "Skip samples while the hero is dead") { options[:alive_only] = true }
+  o.on("-h", "--help", "Show this help") do
+    puts o
+    exit 0
+  end
+end
+
+begin
+  parser.parse!
+  raise OptionParser::InvalidArgument, "--interval must be positive" unless options[:interval].positive?
+rescue OptionParser::ParseError => e
+  warn "#{e.message}\n#{parser}"
+  exit 2
+end
+
+if ARGV.empty?
+  puts parser
+  exit 0
+end
+
+path = ARGV[0]
+unless Demoinfo2.detect_format(path) == Demoinfo2::SOURCE2
+  warn "#{path}: not a Source 2 replay (PBDEMS2); hero positions need entity data from Source 2 demos."
+  exit 1
+end
+
+Demoinfo2.load_format(Demoinfo2::SOURCE2)
+require_relative "../lib/demoinfo2/source2/hero_tracker"
+
+out = options[:output] ? File.open(options[:output], "w") : $stdout
+begin
+  out.puts CSV.generate_line(COLUMNS) if options[:format] == "csv"
+  Demoinfo2::Source2::HeroTracker.new(path, interval: options[:interval]).each_sample do |row|
+    next if options[:alive_only] && !row[:alive]
+
+    if options[:format] == "csv"
+      out.puts CSV.generate_line(COLUMNS.map { row[_1] })
+    else
+      out.puts JSON.generate(row)
+    end
+  end
+ensure
+  out.flush
+  out.close if options[:output]
+end

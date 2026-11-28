@@ -1,0 +1,1 @@
+SteamDatabase/GameTracking-Dota2 Protobufs @ 779b862944daee39901a2a656867668eab44dc43 (2026-11-26)
