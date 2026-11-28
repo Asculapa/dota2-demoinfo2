@@ -8,11 +8,13 @@
 require "optparse"
 require_relative "../lib/demoinfo2"
 require_relative "../lib/demoinfo2/play/track"
+require_relative "../lib/demoinfo2/play/map_image"
 
-options = { cache: true, start: nil, paused: false, quit_after: nil, map: ENV.fetch("DOTA2_MAP", nil), map_bounds: nil }
+options = { cache: true, start: nil, paused: false, quit_after: nil, map: Demoinfo2::Play::MapImage.default_path, map_bounds: nil }
 parser = OptionParser.new do |o|
   o.banner = "Usage: play [options] replay.dem|positions.csv|positions.jsonl"
-  o.on("-m", "--map IMAGE", "Map picture to draw under the heroes (default: $DOTA2_MAP)") { options[:map] = _1 }
+  o.on("-m", "--map IMAGE", "Map picture (default: assets/Game_map_7.42.jpg, or $DOTA2_MAP)") { options[:map] = _1 }
+  o.on("--no-map", "Draw the generated map instead of a picture") { options[:map] = nil }
   o.on("--map-bounds LEFT,BOTTOM,RIGHT,TOP", Array,
        "World coordinates covered by the map image (default: calibrated for Game_map_7.42.jpg)") do |v|
     raise OptionParser::InvalidArgument, "--map-bounds needs 4 numbers" unless v.size == 4

@@ -15,6 +15,11 @@ It reads Source 1 and Source 2 replays (`.dem`) and decodes the hero
 entities: position, HP, mana and stats. It plays a match back on the map,
 then builds a heatmap from 1,000 replays.
 
+![bin/play: a teamfight at 27:00, played back at 6x speed](docs/replay.gif)
+
+*`bin/play` on match 9107928247: a fight at 27:00 at 6x speed, with hero
+icons, HP/mana bars, trails and live stats.*
+
 ## Setup
 
 Requires Ruby 3.1+, `protoc`, ImageMagick (`magick`) and `zstd`/`bzip2`.
@@ -29,12 +34,13 @@ Requires Ruby 3.1+, `protoc`, ImageMagick (`magick`) and `zstd`/`bzip2`.
 | --- | --- |
 | `bin/demoinfo2 x.dem -o x.jsonl` | Dump every message in a replay as JSON Lines (`--format text` gives the original tool's output). |
 | `bin/hero-positions x.dem -f csv -o positions.csv` | Who, when, where: one row per hero per game second with position, HP/mana, level, K/D/A, last hits, net worth, damage. |
-| `bin/play x.dem --map Game_map_7.42.jpg` | LibUI replay viewer: hero icons with HP/mana bars, trails, live stats, scoreboard (`S`), and the match's rank medal from `ta_matches.jsonl`. |
+| `bin/play x.dem` | LibUI replay viewer: hero icons with HP/mana bars, trails, live stats, scoreboard (`S`), and the match's rank medal from `ta_matches.jsonl`. |
 | `bin/collect --ta 500 --any 500` | Download replays through the OpenDota API (games from `ta_matches.jsonl` plus recent high-rank games with any heroes) and keep only compact hero tracks in `data/heatmap/`. Resumable. |
-| `bin/heatmap --map Game_map_7.42.jpg` | Heatmap viewer: where heroes stay outside lanes and bases. Options: `--team`, `--solo`, `--from`/`--to`, `--top N`, `--png FILE`. |
+| `bin/heatmap` | Heatmap viewer: where heroes stay outside lanes and bases. Options: `--team`, `--solo`, `--from`/`--to`, `--top N`, `--png FILE`. |
 
-Hero and rank icons are downloaded on first use and cached. The map image
-and the replays are not part of the repo.
+Hero and rank icons are downloaded on first use and cached. The map picture
+(patch 7.42) is in `assets/Game_map_7.42.jpg`. Use `--map FILE` or
+`$DOTA2_MAP` to draw another one, or `--no-map` to turn it off.
 
 ## How the heatmap works
 
@@ -58,6 +64,20 @@ bottom lane, the river-side camp by the watcher, the two Dire safe-jungle
 camps near mid, and the bottom wisdom shrine. Roshan pit is the hottest
 spot overall, but heroes go there in groups.
 
+<table>
+  <tr>
+    <td><img src="docs/heat.jpg" alt="Heatmap of Dire heroes after 20:00"></td>
+    <td><img src="docs/heat-solo.jpg" alt="Heatmap of Dire heroes alone after 20:00"></td>
+  </tr>
+  <tr>
+    <td align="center">Dire heroes after 20:00, all</td>
+    <td align="center">Dire heroes after 20:00, alone (<code>--solo</code>)</td>
+  </tr>
+</table>
+
+Red means heroes are there most often. Numbers mark the top places from
+`bin/heatmap --top 12`.
+
 ## Layout
 
 - `lib/demoinfo2/`: demo container, protobuf, snappy and the dump writers.
@@ -75,3 +95,5 @@ spot overall, but heroes go there in groups.
 
 The original demoinfo2 code and protos are © 2012 Valve Corporation, under
 the BSD-style terms in [LICENSE](LICENSE).
+The map picture in `assets/` and the hero and rank icons are Dota 2 artwork,
+© Valve Corporation, included for personal, non-commercial use.

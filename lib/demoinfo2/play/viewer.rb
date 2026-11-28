@@ -33,6 +33,7 @@ module Demoinfo2
       SPEEDS = [1, 2, 4, 8, 16, 32].freeze
       DEFAULT_SPEED = 4
       TRAIL_SECONDS = 12
+      TRAIL_JUMP = 1500 # units between samples: a teleport, not a walk
       FPS = 30
 
       # Dota 2 player slot colours (0-4 Radiant, 5-9 Dire).
@@ -394,7 +395,14 @@ module Demoinfo2
 
           p = path do |pp|
             UI.draw_path_new_figure(pp, *to_screen(*points.first))
-            points.drop(1).each { UI.draw_path_line_to(pp, *to_screen(*_1)) }
+            points.each_cons(2) do |(ax, ay), (bx, by)|
+              # a jump (teleport, respawn, blink) starts a new line instead of crossing the map
+              if Math.hypot(bx - ax, by - ay) > TRAIL_JUMP
+                UI.draw_path_new_figure(pp, *to_screen(bx, by))
+              else
+                UI.draw_path_line_to(pp, *to_screen(bx, by))
+              end
+            end
           end
           stroke(ctx, p, slot_color(hero), hero.key == @highlight ? 0.9 : 0.45, hero.key == @highlight ? 3 : 2)
         end

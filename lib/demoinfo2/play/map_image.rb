@@ -15,6 +15,13 @@ module Demoinfo2
       # scales agree within 0.4 %, and towers, barracks, ancients, shrines,
       # lotus pools and camps from a replay all land on their drawings.
       BOUNDS_7_42 = { left: -9379.3, right: 10_027.0, bottom: -8602.4, top: 9673.4 }.freeze
+      DEFAULT_PATH = File.expand_path("../../../assets/Game_map_7.42.jpg", __dir__)
+
+      # Map picture used when none is given: $DOTA2_MAP, else the one shipped
+      # in assets/.
+      def self.default_path
+        ENV.fetch("DOTA2_MAP") { File.exist?(DEFAULT_PATH) ? DEFAULT_PATH : nil }
+      end
 
       MAX_WIDTH = 2048 # decoded resolution; cairo scales it to the window
 
